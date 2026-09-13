@@ -1,0 +1,6 @@
+{
+  "name": "PolyTrader",
+  "description": "Autonomous Polymarket trading agent orchestrating specialized sub-agent teams to hit a $500 profit target in 3 days with a $1,000 bankroll.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
