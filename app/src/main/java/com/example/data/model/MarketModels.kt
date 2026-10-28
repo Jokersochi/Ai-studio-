@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -9,16 +10,23 @@ import androidx.room.PrimaryKey
 data class PredictionMarket(
     val id: String,
     val title: String,
-    val category: String, // "Crypto", "Macro & Fed", "Tech & AI", "Politics", "Geopolitics"
+    val category: String, // "Crypto", "Macro & Fed", "Tech & AI", "Politics & Geopolitics", "Sports & Esports"
     val description: String,
-    val yesPrice: Double, // e.g. 0.64 ($0.64 = 64%)
-    val noPrice: Double,  // e.g. 0.36
-    val volume24h: String, // e.g. "$4.8M"
+    val yesPrice: Double, // e.g. 0.205 ($0.205 = 20.5¢)
+    val noPrice: Double,  // e.g. 0.795
+    val volume24h: String, // e.g. "$2.0M"
     val resolutionDate: String,
     val catalystHeadline: String,
-    val quantFairValue: Double, // AI estimated true probability (e.g. 0.78)
+    val quantFairValue: Double, // AI estimated true probability (e.g. 0.325)
     val scoutSentiment: Int, // -100 to +100
     val riskScore: Int, // 1 to 10 (10 = highest risk)
+    val outcomeNames: List<String> = listOf("YES", "NO"),
+    val isRealFeed: Boolean = true,
+    val polymarketMarketId: String = id.removePrefix("poly_"),
+    val bestBid: Double? = null,
+    val bestAsk: Double? = null,
+    val lastTradePrice: Double? = null,
+    val lastUpdatedTime: Long = System.currentTimeMillis()
 )
 
 /**
@@ -38,24 +46,72 @@ data class ActivePosition(
     val pnlPercent: Double,
     val targetExitPrice: Double,
     val stopLossPrice: Double,
+    val entryTimestamp: Long = System.currentTimeMillis()
 )
 
 /**
- * Persistent trade record executed by the agent
+ * Persistent trade record / trade history entity executed by the agent and stored in Room.
+ * Tracks event name, entry price, exit price, timestamps (entry & exit), and profit/loss results.
  */
-@Entity(tableName = "trade_records")
+@Entity(
+    tableName = "trade_records",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["eventName"]),
+        Index(value = ["marketTitle"]),
+        Index(value = ["actionType"])
+    ]
+)
 data class TradeRecordEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val eventName: String = "",
+    val marketTitle: String = "",
+    val entryPrice: Double = 0.0,
+    val exitPrice: Double = 0.0,
     val timestamp: Long = System.currentTimeMillis(),
-    val marketTitle: String,
-    val outcome: String, // "YES" / "NO"
-    val actionType: String, // "BUY", "TAKE_PROFIT", "STOP_LOSS", "RESOLVED_WIN"
-    val shares: Double,
-    val price: Double,
-    val totalAmount: Double,
-    val pnl: Double,
-    val consensusSummary: String,
-)
+    val exitTimestamp: Long? = null,
+    val profitLossResult: Double = 0.0,
+    val pnl: Double = 0.0,
+    val outcome: String = "YES", // "YES" / "NO" or outcome name
+    val actionType: String = "BUY", // "BUY", "TAKE_PROFIT", "STOP_LOSS", "RESOLVED_WIN"
+    val shares: Double = 0.0,
+    val price: Double = 0.0,
+    val totalAmount: Double = 0.0,
+    val consensusSummary: String = "",
+    val outcomeStatus: String = "",
+) {
+    val displayEventName: String
+        get() = if (eventName.isNotBlank()) eventName else marketTitle
+
+    val effectiveEntryPrice: Double
+        get() = if (entryPrice > 0.0) entryPrice
+        else if (actionType == "BUY") price
+        else if (shares > 0.0) ((totalAmount - effectiveProfitLoss) / shares).coerceAtLeast(0.01)
+        else price
+
+    val effectiveExitPrice: Double
+        get() = if (exitPrice > 0.0) exitPrice
+        else if (actionType != "BUY") price
+        else price
+
+    val effectiveProfitLoss: Double
+        get() = if (profitLossResult != 0.0) profitLossResult else pnl
+
+    val effectiveOutcomeStatus: String
+        get() = if (outcomeStatus.isNotBlank()) outcomeStatus
+        else when (actionType) {
+            "RESOLVED_WIN" -> "WIN"
+            "TAKE_PROFIT" -> if (effectiveProfitLoss >= 0) "WIN" else "CLOSED"
+            "STOP_LOSS" -> "LOSS"
+            "BUY" -> "OPEN"
+            else -> if (effectiveProfitLoss > 0) "WIN" else if (effectiveProfitLoss < 0) "LOSS" else "CLOSED"
+        }
+}
+
+/**
+ * Direct alias for TradeHistoryEntity to support both conventions seamlessly
+ */
+typealias TradeHistoryEntity = TradeRecordEntity
 
 /**
  * Deliberation / orchestration log entry

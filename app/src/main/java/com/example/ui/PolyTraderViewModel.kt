@@ -38,6 +38,11 @@ class PolyTraderViewModel(application: Application) : AndroidViewModel(applicati
     val currentStrategy: StateFlow<RiskStrategy> = repository.currentStrategy
     val toastEvents: SharedFlow<ToastNotification> = repository.toastEventFlow
 
+    // Live Polymarket Real Feed State
+    val isLiveSyncing: StateFlow<Boolean> = repository.isLiveSyncing
+    val isLiveFeedConnected: StateFlow<Boolean> = repository.isLiveFeedConnected
+    val lastSyncTimestamp: StateFlow<Long> = repository.lastSyncTimestamp
+
     val trades: StateFlow<List<TradeRecordEntity>> = repository.allTradesFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -86,5 +91,11 @@ class PolyTraderViewModel(application: Application) : AndroidViewModel(applicati
 
     fun resetChallenge(initialCapital: Double = 1000.0, targetProfit: Double = 500.0) {
         repository.resetChallenge(initialCapital, targetProfit)
+    }
+
+    fun refreshRealMarketQuotes() {
+        viewModelScope.launch {
+            repository.refreshRealMarketQuotes()
+        }
     }
 }

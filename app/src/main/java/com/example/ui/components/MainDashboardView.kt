@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,12 +43,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ActivePosition
 import com.example.data.model.ChallengeState
+import com.example.data.model.TradeRecordEntity
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkCanvas
 import com.example.ui.theme.DarkSurface
@@ -80,81 +87,186 @@ import java.util.Locale
 fun MainDashboardView(
     challengeState: ChallengeState,
     positions: List<ActivePosition>,
+    trades: List<TradeRecordEntity>,
     onClosePosition: (String) -> Unit,
     onToggleAutonomous: (Boolean) -> Unit,
     onTriggerManualCycle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("main_dashboard_scroll"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        // Quick Controls & Autonomous Status
-        item {
-            DashboardControlsRow(
-                challengeState = challengeState,
-                onToggleAutonomous = onToggleAutonomous,
-                onTriggerManualCycle = onTriggerManualCycle
-            )
-        }
+    var inspectedTrade by remember { mutableStateOf<TradeRecordEntity?>(null) }
+    var selectedDashboardTab by remember { mutableStateOf(DashboardSecondaryTab.ALL) }
+    var selectedCompletedFilter by remember { mutableStateOf(CompletedTradeFilter.ALL) }
+    var completedSearchQuery by remember { mutableStateOf("") }
 
-        // 1. Bankroll Card (Deposit, Cash vs Invested, Total Balance, ROI)
-        item {
-            BankrollCard(challengeState = challengeState)
-        }
+    val completedTrades = remember(trades) {
+        trades.filter { it.actionType != "BUY" }
+    }
 
-        // 2. Progress toward the $500 Profit Target
-        item {
-            ProfitTargetProgressCard(challengeState = challengeState)
+    val filteredCompletedTrades = remember(trades, completedTrades, selectedCompletedFilter, completedSearchQuery) {
+        trades.filter { trade ->
+            val matchesFilter = when (selectedCompletedFilter) {
+                CompletedTradeFilter.ALL -> true
+                CompletedTradeFilter.COMPLETED -> trade.actionType != "BUY"
+                CompletedTradeFilter.WINS -> trade.pnl > 0 || trade.effectiveOutcomeStatus == "WIN"
+                CompletedTradeFilter.LOSSES -> trade.pnl < 0 || trade.effectiveOutcomeStatus == "LOSS"
+                CompletedTradeFilter.TAKE_PROFIT -> trade.actionType == "TAKE_PROFIT" || trade.actionType == "RESOLVED_WIN"
+                CompletedTradeFilter.STOP_LOSS -> trade.actionType == "STOP_LOSS"
+            }
+            val matchesSearch = if (completedSearchQuery.isBlank()) true else {
+                trade.marketTitle.contains(completedSearchQuery, ignoreCase = true) ||
+                        trade.consensusSummary.contains(completedSearchQuery, ignoreCase = true) ||
+                        trade.outcome.contains(completedSearchQuery, ignoreCase = true)
+            }
+            matchesFilter && matchesSearch
         }
+    }
 
-        // 3. Active Trade Positions Header & List
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Work,
-                        contentDescription = null,
-                        tint = PolyBlue,
-                        modifier = Modifier.size(18.dp)
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("main_dashboard_scroll"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            // Quick Controls & Autonomous Status
+            item {
+                DashboardControlsRow(
+                    challengeState = challengeState,
+                    onToggleAutonomous = onToggleAutonomous,
+                    onTriggerManualCycle = onTriggerManualCycle
+                )
+            }
+
+            // 1. Hero Summary Card for Total Profit/Loss and Capital Performance
+            item {
+                TotalProfitLossSummaryCard(
+                    challengeState = challengeState,
+                    positions = positions,
+                    trades = trades
+                )
+            }
+
+            // 2. Secondary Tab Bar: Toggle between All, Active Positions, or Completed Trades
+            item {
+                val completedCount = remember(trades) { trades.count { it.actionType != "BUY" } }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DarkSurface)
+                        .border(1.dp, DarkBorder, RoundedCornerShape(12.dp))
+                        .padding(4.dp)
+                        .testTag("dashboard_secondary_tab_bar"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DashboardSecondaryTab.values().forEach { tab ->
+                        val isSelected = selectedDashboardTab == tab
+                        val tabCount = when (tab) {
+                            DashboardSecondaryTab.ALL -> positions.size + completedCount
+                            DashboardSecondaryTab.ACTIVE -> positions.size
+                            DashboardSecondaryTab.COMPLETED -> completedCount
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelected) PolyBlue.copy(alpha = 0.28f) else Color.Transparent
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) NeonCyan.copy(alpha = 0.7f) else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { selectedDashboardTab = tab }
+                                .padding(vertical = 8.dp)
+                                .testTag("tab_${tab.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = when (tab) {
+                                        DashboardSecondaryTab.ALL -> "Все"
+                                        DashboardSecondaryTab.ACTIVE -> "Активные"
+                                        DashboardSecondaryTab.COMPLETED -> "Завершенные"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) NeonCyan else TextMuted
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isSelected) NeonCyan.copy(alpha = 0.2f) else DarkSurfaceElevated)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "$tabCount",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) NeonCyan else TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Dedicated List View for Active Market Positions (Visible in ALL or ACTIVE tab)
+            if (selectedDashboardTab == DashboardSecondaryTab.ALL || selectedDashboardTab == DashboardSecondaryTab.ACTIVE) {
+                item {
+                    ActivePositionsSection(
+                        positions = positions,
+                        onClosePosition = onClosePosition,
+                        onTriggerManualCycle = onTriggerManualCycle
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "АКТИВНЫЕ ПОЗИЦИИ АГЕНТА",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMuted,
-                        letterSpacing = 0.5.sp
+                }
+            }
+
+            // 4. Historical List of Completed Trades with Entry/Exit Price & Outcome Status (Visible in ALL or COMPLETED tab)
+            if (selectedDashboardTab == DashboardSecondaryTab.ALL || selectedDashboardTab == DashboardSecondaryTab.COMPLETED) {
+                item {
+                    CompletedTradesHistoricalHeader(
+                        trades = trades,
+                        completedTrades = completedTrades,
+                        selectedFilter = selectedCompletedFilter,
+                        onFilterSelected = { selectedCompletedFilter = it },
+                        searchQuery = completedSearchQuery,
+                        onSearchQueryChanged = { completedSearchQuery = it }
                     )
                 }
 
-                Text(
-                    text = "${positions.size} в рынке",
-                    fontSize = 11.sp,
-                    color = if (positions.isNotEmpty()) NeonCyan else TextSecondary,
-                    fontWeight = FontWeight.SemiBold
-                )
+                if (filteredCompletedTrades.isEmpty()) {
+                    item {
+                        EmptyCompletedTradesCard(modifier = Modifier.testTag("empty_completed_trades_card"))
+                    }
+                } else {
+                    items(filteredCompletedTrades, key = { "dashboard_trade_${it.id}" }) { trade ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trade_item_${trade.id}")
+                        ) {
+                            HistoricalCompletedTradeCard(
+                                trade = trade,
+                                onClick = { inspectedTrade = trade },
+                                modifier = Modifier.testTag("completed_trade_card_${trade.id}")
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        if (positions.isEmpty()) {
-            item {
-                EmptyPositionsCard(onTriggerManualCycle = onTriggerManualCycle)
-            }
-        } else {
-            items(positions, key = { it.id }) { position ->
-                DashboardPositionCard(
-                    position = position,
-                    onClosePosition = { onClosePosition(position.id) }
-                )
-            }
+        // Detailed Audit Inspection Dialog
+        inspectedTrade?.let { trade ->
+            TradeDetailModalDialog(
+                trade = trade,
+                onDismiss = { inspectedTrade = null }
+            )
         }
     }
 }

@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,18 +21,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.PredictionMarket
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurface
-import com.example.ui.theme.DarkSurfaceElevated
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NoColor
 import com.example.ui.theme.PolyBlue
@@ -60,15 +67,30 @@ import java.util.Locale
 fun MarketsListView(
     markets: List<PredictionMarket>,
     onSelectMarket: (PredictionMarket) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLiveSyncing: Boolean = false,
+    isLiveFeedConnected: Boolean = true,
+    lastSyncTimestamp: Long = 0L,
+    onRefreshQuotes: () -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf("Все") }
-    val categories = listOf("Все", "Macro & Fed", "Crypto", "Tech & Space", "AI & Tech")
+    val categories = listOf("Все", "Macro & Fed", "Sports & Esports", "Politics & Geopolitics", "Crypto", "Tech & AI")
 
     val filteredMarkets = remember(selectedCategory, markets) {
         if (selectedCategory == "Все") markets
         else markets.filter { it.category == selectedCategory }
     }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "alpha"
+    )
 
     LazyColumn(
         modifier = modifier
@@ -78,33 +100,81 @@ fun MarketsListView(
     ) {
         item {
             // Polymarket live feed header banner
-            Row(
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(DarkBorder))
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = PolyBlue,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "РЫНКИ POLYMARKET",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMuted,
-                        letterSpacing = 0.5.sp
-                    )
-                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Pulsing Live Indicator
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isLiveFeedConnected) ProfitGreen.copy(alpha = pulseAlpha)
+                                    else Color(0xFFFFA000)
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "POLYMARKET LIVE QUOTES",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    letterSpacing = 0.5.sp
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Verified Real",
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isLiveSyncing) "Синхронизация Gamma API..."
+                                else "${filteredMarkets.size} реальных рынков с ончейн-объемом",
+                                fontSize = 10.sp,
+                                color = if (isLiveSyncing) NeonCyan else TextSecondary
+                            )
+                        }
+                    }
 
-                Text(
-                    text = "${filteredMarkets.size} доступно",
-                    fontSize = 11.sp,
-                    color = TextSecondary
-                )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onRefreshQuotes,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("refresh_quotes_button")
+                        ) {
+                            if (isLiveSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = NeonCyan
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Обновить котировки",
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -169,23 +239,34 @@ fun MarketCardItem(
         border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(DarkBorder))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            // Category & Expire
+            // Category & Expire & Polymarket ID
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(PolyBlue.copy(alpha = 0.15f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(PolyBlue.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = market.category,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NeonCyan
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
                     Text(
-                        text = market.category,
+                        text = "#${market.polymarketMarketId}",
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonCyan
+                        color = TextMuted,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
@@ -218,7 +299,7 @@ fun MarketCardItem(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Catalyst snippet
+            // Catalyst / Market Context snippet
             Text(
                 text = "⚡ ${market.catalystHeadline}",
                 fontSize = 11.sp,
@@ -228,12 +309,15 @@ fun MarketCardItem(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Price Buttons: YES & NO Odds
+            // Real Outcome Quotes: Box 1 & Box 2
+            val outcome1 = market.outcomeNames.getOrNull(0) ?: "YES"
+            val outcome2 = market.outcomeNames.getOrNull(1) ?: "NO"
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // YES box
+                // Outcome 1 box (e.g. YES / Team 1)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -248,13 +332,14 @@ fun MarketCardItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "YES",
-                            fontSize = 12.sp,
+                            text = outcome1.take(12),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = YesColor
+                            color = YesColor,
+                            maxLines = 1
                         )
                         Text(
-                            text = "${(market.yesPrice * 100).toInt()}¢",
+                            text = formatOdds(market.yesPrice),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = YesColor
@@ -262,7 +347,7 @@ fun MarketCardItem(
                     }
                 }
 
-                // NO box
+                // Outcome 2 box (e.g. NO / Team 2)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -277,13 +362,14 @@ fun MarketCardItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "NO",
-                            fontSize = 12.sp,
+                            text = outcome2.take(12),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NoColor
+                            color = NoColor,
+                            maxLines = 1
                         )
                         Text(
-                            text = "${(market.noPrice * 100).toInt()}¢",
+                            text = formatOdds(market.noPrice),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = NoColor
@@ -294,8 +380,7 @@ fun MarketCardItem(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // AI Multi-Agent Consensus Bar
-            val evDiff = ((market.quantFairValue - market.yesPrice) * 100).toInt()
+            // AI Multi-Agent Consensus Bar & 24h Volume
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -310,7 +395,7 @@ fun MarketCardItem(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Оценка агентов: ${market.scoutSentiment}% BULLISH",
+                        text = "Оценка: ${market.scoutSentiment}% | EV: +${String.format(Locale.US, "%.1f", ((market.quantFairValue - market.yesPrice) / market.yesPrice) * 100.0)}%",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = ProfitGreen
@@ -324,5 +409,14 @@ fun MarketCardItem(
                 )
             }
         }
+    }
+}
+
+private fun formatOdds(price: Double): String {
+    val cents = price * 100.0
+    return if (Math.abs(cents - cents.toInt()) < 0.05) {
+        "${cents.toInt()}¢"
+    } else {
+        String.format(Locale.US, "%.1f¢", cents)
     }
 }

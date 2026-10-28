@@ -73,6 +73,9 @@ fun PolyTraderMainScreen(
     val selectedTab by viewModel.selectedTab.collectAsState()
     val selectedMarketForDetail by viewModel.selectedMarketForDetail.collectAsState()
     val currentStrategy by viewModel.currentStrategy.collectAsState()
+    val isLiveSyncing by viewModel.isLiveSyncing.collectAsState()
+    val isLiveFeedConnected by viewModel.isLiveFeedConnected.collectAsState()
+    val lastSyncTimestamp by viewModel.lastSyncTimestamp.collectAsState()
 
     val context = LocalContext.current
     var activeToast by remember { mutableStateOf<ToastNotification?>(null) }
@@ -263,6 +266,7 @@ fun PolyTraderMainScreen(
                             MainDashboardView(
                                 challengeState = challengeState,
                                 positions = positions,
+                                trades = trades,
                                 onClosePosition = { viewModel.closePositionManually(it) },
                                 onToggleAutonomous = { viewModel.toggleAutonomous(it) },
                                 onTriggerManualCycle = { viewModel.triggerSingleCycle() }
@@ -278,7 +282,11 @@ fun PolyTraderMainScreen(
                         AppTab.MARKETS -> {
                             MarketsListView(
                                 markets = markets,
-                                onSelectMarket = { viewModel.selectMarketForDetail(it) }
+                                onSelectMarket = { viewModel.selectMarketForDetail(it) },
+                                isLiveSyncing = isLiveSyncing,
+                                isLiveFeedConnected = isLiveFeedConnected,
+                                lastSyncTimestamp = lastSyncTimestamp,
+                                onRefreshQuotes = { viewModel.refreshRealMarketQuotes() }
                             )
                         }
                         AppTab.PORTFOLIO -> {

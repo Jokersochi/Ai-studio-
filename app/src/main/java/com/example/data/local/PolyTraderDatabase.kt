@@ -9,7 +9,7 @@ import com.example.data.model.TradeRecordEntity
 
 @Database(
     entities = [TradeRecordEntity::class, OrchestrationLogEntity::class],
-    version = 1,
+    version = 4,
     exportSchema = false
 )
 abstract class PolyTraderDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class PolyTraderDatabase : RoomDatabase() {
                     context.applicationContext,
                     PolyTraderDatabase::class.java,
                     "poly_trader_db"
-                ).fallbackToDestructiveMigration().build()
+                ).fallbackToDestructiveMigration(true).build()
                 INSTANCE = instance
                 instance
             }

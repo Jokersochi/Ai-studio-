@@ -59,6 +59,7 @@ import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkCanvas
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceElevated
+import com.example.ui.theme.LossRed
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NoColor
 import com.example.ui.theme.PolyBlue
@@ -451,6 +452,7 @@ fun TradeDatabaseItemRow(
                             .clip(RoundedCornerShape(4.dp))
                             .background(statusColor.copy(alpha = 0.15f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("outcome_status_${trade.id}")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val statusIcon = when {
@@ -515,28 +517,39 @@ fun TradeDatabaseItemRow(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${(trade.price * 100).toInt()}¢ (${String.format(Locale.US, "$%.2f", trade.price)})",
+                        text = "${(trade.effectiveEntryPrice * 100).toInt()}¢ (${String.format(Locale.US, "$%.2f", trade.effectiveEntryPrice)})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        modifier = Modifier.testTag("entry_price_${trade.id}")
                     )
                 }
 
                 // Volume / Shares
                 Column {
                     Text(
-                        text = "ОБЪЕМ СДЕЛКИ",
+                        text = if (!isBuy) "ЦЕНА ВЫХОДА" else "ОБЪЕМ СДЕЛКИ",
                         fontSize = 9.sp,
                         color = TextMuted,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${trade.shares.toInt()} акций • $${String.format(Locale.US, "%.2f", trade.totalAmount)}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
+                    if (!isBuy) {
+                        Text(
+                            text = "${(trade.effectiveExitPrice * 100).toInt()}¢ (${String.format(Locale.US, "$%.2f", trade.effectiveExitPrice)})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (trade.pnl > 0) ProfitGreen else LossRed,
+                            modifier = Modifier.testTag("exit_price_${trade.id}")
+                        )
+                    } else {
+                        Text(
+                            text = "${trade.shares.toInt()} акций • $${String.format(Locale.US, "%.2f", trade.totalAmount)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    }
                 }
 
                 // Financial Impact / Realized PnL / Status
@@ -562,7 +575,8 @@ fun TradeDatabaseItemRow(
                                 text = "${if (pnlWin) "+" else ""}${String.format(Locale.US, "$%.2f", trade.pnl)}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (pnlWin) ProfitGreen else RiskAmber
+                                color = if (pnlWin) ProfitGreen else RiskAmber,
+                                modifier = Modifier.testTag("trade_pnl_${trade.id}")
                             )
                         }
                     } else {
@@ -570,7 +584,8 @@ fun TradeDatabaseItemRow(
                             text = "В РЫНКЕ",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NeonCyan
+                            color = NeonCyan,
+                            modifier = Modifier.testTag("trade_pnl_${trade.id}")
                         )
                     }
                 }
@@ -702,13 +717,28 @@ fun TradeDetailModalDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = if (isBuy) "Цена входа:" else "Цена исполнения:", fontSize = 11.sp, color = TextMuted)
+                        Text(text = "Цена входа (Entry):", fontSize = 11.sp, color = TextMuted)
                         Text(
-                            text = "${(trade.price * 100).toInt()}¢ (${String.format(Locale.US, "$%.2f", trade.price)})",
+                            text = "${(trade.effectiveEntryPrice * 100).toInt()}¢ (${String.format(Locale.US, "$%.3f", trade.effectiveEntryPrice)})",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
+                    }
+
+                    if (trade.effectiveExitPrice > 0.0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "Цена выхода (Exit):", fontSize = 11.sp, color = TextMuted)
+                            Text(
+                                text = "${(trade.effectiveExitPrice * 100).toInt()}¢ (${String.format(Locale.US, "$%.3f", trade.effectiveExitPrice)})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (trade.effectiveProfitLoss > 0) ProfitGreen else LossRed
+                            )
+                        }
                     }
 
                     Row(
@@ -732,19 +762,32 @@ fun TradeDetailModalDialog(
                         )
                     }
 
-                    if (trade.pnl != 0.0) {
+                    if (trade.exitTimestamp != null) {
+                        val exitDateStr = timeFormat.format(Date(trade.exitTimestamp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = "Зафиксированный PnL:", fontSize = 11.sp, color = TextMuted)
-                            Text(
-                                text = "${if (isWin) "+" else ""}${String.format(Locale.US, "$%.2f", trade.pnl)}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isWin) ProfitGreen else RiskAmber
-                            )
+                            Text(text = "Время выхода:", fontSize = 11.sp, color = TextMuted)
+                            Text(text = exitDateStr, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = TextSecondary)
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(text = "Результат (Profit/Loss):", fontSize = 11.sp, color = TextMuted)
+                        Text(
+                            text = if (trade.effectiveProfitLoss != 0.0) {
+                                "${if (trade.effectiveProfitLoss > 0) "+" else ""}${String.format(Locale.US, "$%.2f", trade.effectiveProfitLoss)} (${trade.effectiveOutcomeStatus})"
+                            } else {
+                                "OPEN (В рынке)"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (trade.effectiveProfitLoss > 0) ProfitGreen else if (trade.effectiveProfitLoss < 0) RiskAmber else NeonCyan
+                        )
                     }
                 }
 

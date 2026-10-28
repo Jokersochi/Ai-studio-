@@ -468,10 +468,10 @@ fun TradeHistoryCard(trade: TradeRecordEntity) {
                     )
                 }
 
-                if (trade.pnl != 0.0) {
-                    val isProfit = trade.pnl > 0
+                if (trade.effectiveProfitLoss != 0.0) {
+                    val isProfit = trade.effectiveProfitLoss > 0
                     Text(
-                        text = "${if (isProfit) "+" else ""}${String.format(Locale.US, "$%.2f", trade.pnl)}",
+                        text = "${if (isProfit) "+" else ""}${String.format(Locale.US, "$%.2f", trade.effectiveProfitLoss)}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isProfit) ProfitGreen else RiskAmber
@@ -489,7 +489,7 @@ fun TradeHistoryCard(trade: TradeRecordEntity) {
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = trade.marketTitle,
+                text = trade.displayEventName,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextPrimary
